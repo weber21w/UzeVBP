@@ -1,0 +1,141 @@
+## General Flags
+PROJECT = UzeVBP
+MCU = atmega644
+TARGET = $(PROJECT).elf
+CC = avr-gcc
+INFO=../gameinfo.properties
+UZEBIN_DIR = ../../../bin
+
+## Kernel settings
+KERNEL_DIR = ../../../kernel
+
+KERNEL_OPTIONS = -DVIDEO_MODE=3 -DINTRO_LOGO=0 -DTILE_WIDTH=8 -DSCREEN_TILES_V=15 -DFIRST_RENDER_LINE=68
+KERNEL_OPTIONS += -DMAX_SPRITES=1 -DRAM_TILES_COUNT=4 -DRESOLUTION_EXT=1 -DVRAM_TILES_H=32 ##-DSNES_MOUSE=1
+KERNEL_OPTIONS += -DSOUND_MIXER=0 -DENABLE_MIXER=0 -DNO_CHANNELS=1 -DINCLUDE_DEFAULT_WAVES=0 -DCONTROLLERS_VSYNC_READ=0 -DTRANSLUCENT_COLOR=0xC7
+KERNEL_OPTIONS += -DPF_USE_LSEEK=1 -DPF_USE_DIR=1 -DSPIRAM_DETECT_SIZE=1 ##-DPF_USE_WRITE=1
+
+## Demo settings
+##DEMO_OPTIONS = -DFORMAT_EEPROM=1
+
+## Options common to compile, link and assembly rules
+COMMON = -mmcu=$(MCU)
+
+## Compile options common for all C compilation units.
+CFLAGS = $(COMMON)
+CFLAGS += -Wall -Wextra -Wstrict-prototypes -gdwarf-2 -std=gnu99 -DF_CPU=28636360UL -O2 -fsigned-char -ffunction-sections
+CFLAGS += -MD -MP -MT $(*F).o -MF dep/$(@F).d 
+CFLAGS += $(KERNEL_OPTIONS)
+CFLAGS += $(DEMO_OPTIONS)
+CFLAGS += -mcall-prologues -fdata-sections -ffreestanding -fomit-frame-pointer
+
+## Assembly specific flags
+ASMFLAGS = $(COMMON)
+ASMFLAGS += $(CFLAGS)
+ASMFLAGS += -x assembler-with-cpp -Wa,-gdwarf2
+
+## Linker flags
+LDFLAGS = $(COMMON)
+LDFLAGS += -Wl,-Map=$(PROJECT).map 
+LDFLAGS += -Wl,-gc-sections 
+
+
+## Intel Hex file production flags
+HEX_FLASH_FLAGS = -R .eeprom
+
+HEX_EEPROM_FLAGS = -j .eeprom
+HEX_EEPROM_FLAGS += --set-section-flags=.eeprom="alloc,load"
+HEX_EEPROM_FLAGS += --change-section-lma .eeprom=0 --no-change-warnings
+
+
+## Objects that must be built in order to link
+OBJECTS = uzeboxVideoEngineCore.o uzeboxCore.o uzeboxVideoEngine.o pff.o diskio.o spiram.o $(PROJECT).o UzeVBPSoundMixer.o
+
+## Objects explicitly added by the user
+LINKONLYOBJECTS = 
+
+## Include Directories
+# Kernel sources are legacy C and intentionally use K&R-style empty argument
+# lists. Keep strict prototype checking enabled for UzeVBP, but treat kernel
+# headers as system headers and suppress that warning only while compiling the
+# kernel translation units.
+KERNEL_INCLUDES = -I"$(KERNEL_DIR)"
+PROJECT_INCLUDES = -isystem "$(KERNEL_DIR)"
+KERNEL_CFLAGS = $(CFLAGS) -Wno-strict-prototypes
+VIDEO_ENGINE_CFLAGS = $(KERNEL_CFLAGS) -Wno-overflow
+# Keep the application at the normal AVR -O2 setting and retain shared
+# prologues.  The all-mask -O3 fast-path build exceeded ATmega644 flash.
+PROJECT_CFLAGS = $(CFLAGS)
+
+## Resources
+RESOURCES = ../data/tiles.inc ../data/vsu_step_5mhz.inc ../data/vgm_wait_15720.inc #../data/adpcm.inc
+
+## Build
+all: $(RESOURCES) $(TARGET) $(PROJECT).hex $(PROJECT).eep $(PROJECT).lss $(PROJECT).uze size
+
+## Rebuild graphics resources
+../data/tiles.inc: ../data/tiles.png ../data/tiles.xml
+	$(UZEBIN_DIR)/gconvert ../data/tiles.xml
+
+../data/vsu_step_5mhz.inc ../data/vgm_wait_15720.inc: ../tools/gen_vsu_tables.py
+	python3 ../tools/gen_vsu_tables.py
+
+#../data/adpcm.inc: ../data/UzeVBP.raw
+#	$(UZEBIN_DIR)/dconvert ../data/adpcm.cfg
+
+## Compile Kernel files
+uzeboxVideoEngineCore.o: $(KERNEL_DIR)/uzeboxVideoEngineCore.s
+	$(CC) $(KERNEL_INCLUDES) $(ASMFLAGS) -c  $<
+
+uzeboxCore.o: $(KERNEL_DIR)/uzeboxCore.c
+	$(CC) $(KERNEL_INCLUDES) $(KERNEL_CFLAGS) -c  $<
+
+# UzeVBP owns the PCM ring buffer.  Do not link the kernel mixer here: some
+# kernel revisions omit mix_buf/mix_pos/mix_bank when NO_CHANNELS is enabled.
+UzeVBPSoundMixer.o: ../UzeVBPSoundMixer.s
+	$(CC) $(KERNEL_INCLUDES) $(ASMFLAGS) -c $< -o $@
+
+uzeboxVideoEngine.o: $(KERNEL_DIR)/uzeboxVideoEngine.c
+	$(CC) $(KERNEL_INCLUDES) $(VIDEO_ENGINE_CFLAGS) -c  $<
+
+diskio.o: $(KERNEL_DIR)/petitfatfs/diskio.c
+	$(CC) $(KERNEL_INCLUDES) $(KERNEL_CFLAGS) -c  $<
+
+pff.o: $(KERNEL_DIR)/petitfatfs/pff.c
+	$(CC) $(KERNEL_INCLUDES) $(KERNEL_CFLAGS) -c  $<
+
+spiram.o: $(KERNEL_DIR)/spiram.s $(DIRS)
+	$(CC) $(KERNEL_INCLUDES) $(ASMFLAGS) -c $< -o $@
+
+## Compile sources
+$(PROJECT).o: ../$(PROJECT).c
+	$(CC) $(PROJECT_INCLUDES) $(PROJECT_CFLAGS) -c  $<
+
+##Link
+$(TARGET): $(OBJECTS)
+	 $(CC) $(LDFLAGS) $(OBJECTS) $(LINKONLYOBJECTS) $(LIBDIRS) $(LIBS) -o $(TARGET)
+
+%.hex: $(TARGET)
+	avr-objcopy -O ihex $(HEX_FLASH_FLAGS)  $< $@
+
+%.eep: $(TARGET)
+	-avr-objcopy $(HEX_EEPROM_FLAGS) -O ihex $< $@ || exit 0
+
+%.lss: $(TARGET)
+	avr-objdump -h -S $< > $@
+
+%.uze: $(TARGET)
+	-$(UZEBIN_DIR)/packrom $(PROJECT).hex $@ $(INFO)
+
+size: ${TARGET}
+	@echo
+	@avr-size -C --mcu=${MCU} ${TARGET}
+
+## Clean target
+.PHONY: clean
+clean:
+	-rm -rf $(OBJECTS) soundMixerVsync.o soundMixerCustom.o $(PROJECT).elf $(PROJECT).hex $(PROJECT).eep $(PROJECT).lss $(PROJECT).map $(PROJECT).uze dep
+
+
+## Other dependencies
+-include $(shell mkdir dep 2>/dev/null) $(wildcard dep/*)
+
