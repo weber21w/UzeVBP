@@ -1,4 +1,6 @@
 #include "UzeVBP.h"
+#include "player_config.h"
+#include "player_common/player_network_adapter.h"
 #include "player_common/vgm_metadata.h"
 #include "data/vsu_step_5mhz.inc"
 #include "data/vgm_wait_15720.inc"
@@ -1510,12 +1512,21 @@ static void FileSelectWindow(void){
     while(1){
         WaitVsync(1);
         UpdateCursor(SCREEN_TILES_V*TILE_HEIGHT);
+#if PLAYER_NETWORK
+        if((pad & BTN_SR) && !(oldpad & BTN_SR)){
+            PlayerBrowseNetwork();
+            goto FILE_SELECT_END;
+        }
+#endif
         u8 line = sprites[0].y/8;
         u8 click = 0;
         if(pad & (BTN_Y|BTN_SL|BTN_SR|BTN_MOUSE_LEFT) &&
            !(oldpad & (BTN_Y|BTN_SL|BTN_SR|BTN_MOUSE_LEFT))) click = 1;
 
         DrawWindow(4,2,22,SCREEN_TILES_V-3,PSTR("Select File"),PSTR("Cancel"),NULL);
+#if PLAYER_NETWORK
+            PlayerTextFlash(19,2,PSTR("R:NET"));
+#endif
         SetTile(26,2,TILE_WIN_SCRU);
         SetTile(26,SCREEN_TILES_V-1,TILE_WIN_SCRD);
 
@@ -1786,3 +1797,9 @@ static FRESULT load_vgm(u32 name_pos, u8 reload){
     return FR_OK;
 }
 
+
+#if PLAYER_NETWORK
+static void PlayerPrepareNetwork(void){vgm_disown_seq(); playlist_valid=0;}
+static u8 PlayerStartNetworkFile(u32 size){vgm_size=size; if(start_vgm(1)) return 0; UpdateCurrentTitleFromLoadedVGM(0); play_state=PS_LOADED|PS_PLAYING; return 1;}
+static void PlayerRestoreBundledFile(void){NextDir(NULL); SpiRamWriteStringEntryFlash(0,PSTR("UZEVBP.UZE")); if(load_vgm(0,0)==FR_OK) PlayerStartNetworkFile(vgm_size);}
+#endif

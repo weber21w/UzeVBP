@@ -5,7 +5,6 @@ TARGET = $(PROJECT).elf
 CC = avr-gcc
 INFO=../gameinfo.properties
 BUNDLED_VGM ?= ../vgm/TELEROB1.VGM
-PACK_INFO = $(PROJECT).pack.properties
 UZEBIN_DIR = ../../../bin
 
 ## Kernel settings
@@ -13,7 +12,7 @@ KERNEL_DIR = ../../../kernel
 
 KERNEL_OPTIONS = -DVIDEO_MODE=3 -DINTRO_LOGO=0 -DTILE_WIDTH=8 -DSCREEN_TILES_V=15 -DFIRST_RENDER_LINE=68
 KERNEL_OPTIONS += -DMAX_SPRITES=1 -DRAM_TILES_COUNT=4 -DRESOLUTION_EXT=1 -DVRAM_TILES_H=32 ##-DSNES_MOUSE=1
-KERNEL_OPTIONS += -DSOUND_MIXER=0 -DENABLE_MIXER=0 -DNO_CHANNELS=1 -DINCLUDE_DEFAULT_WAVES=0 -DCONTROLLERS_VSYNC_READ=0 -DTRANSLUCENT_COLOR=0xC7
+KERNEL_OPTIONS +=  -DTRANSLUCENT_COLOR=0xC7
 KERNEL_OPTIONS += -DPF_USE_LSEEK=1 -DPF_USE_DIR=1 -DSPIRAM_DETECT_SIZE=1 ##-DPF_USE_WRITE=1
 
 ## Demo settings
@@ -25,7 +24,7 @@ COMMON = -mmcu=$(MCU)
 ## Compile options common for all C compilation units.
 CFLAGS = $(COMMON)
 CFLAGS += -Wall -Wextra -Wstrict-prototypes -gdwarf-2 -std=gnu99 -DF_CPU=28636360UL -O2 -fsigned-char -ffunction-sections
-CFLAGS += -MD -MP -MT $(*F).o -MF dep/$(@F).d 
+CFLAGS += -MD -MP -MT $(*F).o -MF dep/$(@F).d
 CFLAGS += $(KERNEL_OPTIONS)
 CFLAGS += $(DEMO_OPTIONS)
 CFLAGS += -mcall-prologues -fdata-sections -ffreestanding -fomit-frame-pointer
@@ -37,8 +36,8 @@ ASMFLAGS += -x assembler-with-cpp -Wa,-gdwarf2
 
 ## Linker flags
 LDFLAGS = $(COMMON)
-LDFLAGS += -Wl,-Map=$(PROJECT).map 
-LDFLAGS += -Wl,-gc-sections 
+LDFLAGS += -Wl,-Map=$(PROJECT).map
+LDFLAGS += -Wl,-gc-sections
 
 
 ## Intel Hex file production flags
@@ -50,10 +49,10 @@ HEX_EEPROM_FLAGS += --change-section-lma .eeprom=0 --no-change-warnings
 
 
 ## Objects that must be built in order to link
-OBJECTS = uzeboxVideoEngineCore.o uzeboxCore.o uzeboxVideoEngine.o pff.o diskio.o spiram.o $(PROJECT).o UzeVBPSoundMixer.o
+OBJECTS = uzeboxVideoEngineCore.o uzeboxCore.o uzeboxVideoEngine.o pff.o diskio.o spiram.o $(PROJECT).o player_pcm_mixer.o
 
 ## Objects explicitly added by the user
-LINKONLYOBJECTS = 
+LINKONLYOBJECTS =
 
 ## Include Directories
 # Kernel sources are legacy C and intentionally use K&R-style empty argument
@@ -93,8 +92,6 @@ uzeboxCore.o: $(KERNEL_DIR)/uzeboxCore.c
 
 # UzeVBP owns the PCM ring buffer.  Do not link the kernel mixer here: some
 # kernel revisions omit mix_buf/mix_pos/mix_bank when NO_CHANNELS is enabled.
-UzeVBPSoundMixer.o: ../UzeVBPSoundMixer.s
-	$(CC) $(KERNEL_INCLUDES) $(ASMFLAGS) -c $< -o $@
 
 uzeboxVideoEngine.o: $(KERNEL_DIR)/uzeboxVideoEngine.c
 	$(CC) $(KERNEL_INCLUDES) $(VIDEO_ENGINE_CFLAGS) -c  $<
@@ -125,14 +122,6 @@ $(TARGET): $(OBJECTS)
 %.lss: $(TARGET)
 	avr-objdump -h -S $< > $@
 
-$(PACK_INFO): $(INFO) FORCE
-	cat $(INFO) > $@.tmp
-	printf 'dependency=%s\n' '$(BUNDLED_VGM)' >> $@.tmp
-	cmp -s $@.tmp $@ || mv $@.tmp $@
-	rm -f $@.tmp
-
-%.uze: $(PROJECT).hex $(PACK_INFO) $(BUNDLED_VGM)
-	$(UZEBIN_DIR)/packrom $(PROJECT).hex $@ $(PACK_INFO)
 
 .PHONY: FORCE
 FORCE:
@@ -144,9 +133,14 @@ size: ${TARGET}
 ## Clean target
 .PHONY: clean
 clean:
-	-rm -rf $(OBJECTS) soundMixerVsync.o soundMixerCustom.o $(PROJECT).elf $(PROJECT).hex $(PROJECT).eep $(PROJECT).lss $(PROJECT).map $(PROJECT).uze $(PACK_INFO) $(PACK_INFO).tmp dep
+	-rm -rf $(OBJECTS) player_pcm_mixer.o player_pcm_mixer.o $(PROJECT).elf $(PROJECT).hex $(PROJECT).eep $(PROJECT).lss $(PROJECT).map $(PROJECT).uze $(PACK_INFO) $(PACK_INFO).tmp dep
 
 
 ## Other dependencies
 -include $(shell mkdir dep 2>/dev/null) $(wildcard dep/*)
 
+
+CFLAGS += -flto
+LDFLAGS += -flto
+PLAYER_PAYLOAD = $(BUNDLED_VGM)
+include ../player_common/player.mk

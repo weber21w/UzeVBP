@@ -23,3 +23,7 @@ __pycache__/
 !/vgm/
 /vgm/*
 !/vgm/TELEROB1.VGM
+
+/default/.player-build-config*
+
+/default/*.pack.properties*
