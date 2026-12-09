@@ -199,7 +199,7 @@ static inline void vgm_disown_seq(void);
 static inline void vgm_seek(u32 abs_off);
 static inline u8   vgm_getc(void);
 static inline u16  vgm_get16le(void);
-static inline u32  vgm_get32le(void);
+static u32  vgm_get32le(void);
 static inline void vgm_skip(u32 n);
 
 static inline void vgm_feed_until_wait(void);
@@ -233,7 +233,6 @@ static inline void vbp_render_static(u8 *out, u16 nsmps);
 static inline void vbp_render_chunk(u8 *out, u16 nsmps);
 
 /* ---- UI / Input and small utilities ---- */
-static void InputDeviceHandler(void);
 static void UpdateCursor(u8 ylimit);
 static void PlayerInterface(void);
 
