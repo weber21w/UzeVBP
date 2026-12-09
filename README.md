@@ -16,7 +16,7 @@ UzeVBP is an Uzebox player for uncompressed Virtual Boy VSU music logs in the VG
 
 UzeVBP rejects files without a VGM 1.71 VSU clock. `.VGZ` files are not decompressed and must be converted to uncompressed `.VGM` first.
 
-The repository contains the player source, graphics and host tools. Supply a compatible VSU VGM as the input when running the host checks below.
+The repository contains the player source, graphics, host tools and a bundled VSU VGM input at `vgm/TELEROB1.VGM`.
 
 ## Hardware
 
@@ -106,7 +106,11 @@ make
 
 The Makefile expects the standard Uzebox kernel at `../../../kernel` and tools such as `gconvert` and `packrom` under `../../../bin`. Use upstream Uzebox commit `0d8af44` or newer, which provides `NO_CHANNELS` support. The player supplies its own PCM mixer and requires no kernel patches.
 
-A clean build against that upstream kernel uses 54,500 bytes of flash and 2,363 bytes of static SRAM (AVR GCC 5.4.0).
+The build uses packrom's `dependency=` support to embed `vgm/TELEROB1.VGM` after the padded program. Override the source with `make BUNDLED_VGM=/path/to/song.vgm`.
+
+Copy only **`UZEVBP.UZE`** to the SD-card root and launch it; the bundled track plays automatically. No separate runtime music/data file is required. The file browser can still select additional optional VGM files.
+
+A clean build against that upstream kernel uses 55,478 bytes of flash and 2,363 bytes of static SRAM (AVR GCC 5.4.0).
 
 ## Known limitations
 
@@ -115,3 +119,7 @@ A clean build against that upstream kernel uses 54,500 bytes of flash and 2,363 
 - The S5 frequency-byte modulation lock hardware quirk is not emulated.
 - GD3 titles are limited to printable ASCII in the current tile font; other UTF-16 characters are displayed as `?`.
 - Network loading is not implemented.
+
+## Shared metadata and title display
+
+The identical headers in [`player_common/`](player_common/README.md) are shared with UzePSG, UzeVBP, UzeGBP, UzeWSP and UzePOKEY. VGM files use the same bounds-checked GD3 reader; metadata-free files fall back to their selected filename. Titles use an 18-column field, a 120-frame initial hold, one step per eight frames, and a three-space wrap gap. The common code allocates no persistent text buffer; each player retains its own storage and audio path.

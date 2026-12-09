@@ -17,3 +17,9 @@ vgm/
 __pycache__/
 *.py[cod]
 *.plist
+
+*.pack.properties
+*.pack.properties.tmp
+!/vgm/
+/vgm/*
+!/vgm/TELEROB1.VGM

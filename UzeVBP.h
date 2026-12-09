@@ -1,3 +1,4 @@
+#include "player_common/title_scroll.h"
 #include <avr/io.h>
 #include <avr/pgmspace.h>
 #include <stdlib.h>
@@ -57,11 +58,11 @@ extern u16 joypad1_status_lo,joypad1_status_hi,joypad2_status_lo,joypad2_status_
 /* Match the UzeMOD / Uze2A03 row-2 split exactly: title at columns 5..22,
    timer at columns 23..31. */
 #define SONG_TITLE_X               (CONT_BAR_X/8)
-#define CURRENT_TITLE_LEN          64u
-#define SONG_TITLE_VISIBLE_CHARS   18u
-#define SONG_TITLE_HOLD_START      120u
-#define SONG_TITLE_SCROLL_RATE     8u
-#define SONG_TITLE_GAP             3u
+#define CURRENT_TITLE_LEN PLAYER_TITLE_BYTES
+#define SONG_TITLE_VISIBLE_CHARS PLAYER_TITLE_COLUMNS
+#define SONG_TITLE_HOLD_START PLAYER_TITLE_HOLD
+#define SONG_TITLE_SCROLL_RATE PLAYER_TITLE_RATE
+#define SONG_TITLE_GAP PLAYER_TITLE_GAP
 #define PLAYER_RENDER_LINES         24u  /* controls + title/timer row */
 
 #define DEFAULT_COLOR_MASK  0b00000111

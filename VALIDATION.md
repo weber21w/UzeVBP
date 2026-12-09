@@ -84,3 +84,14 @@ The generated graphics resources may be emitted as either `char` or `unsigned
 char` by different `gconvert` revisions. Explicit read-only casts at the three
 Uzebox graphics API boundaries remove those signedness warnings without changing
 data or generated files.
+
+## Shared-title and single-UZE update
+
+The current build uses 55,478 bytes flash and 2,363 bytes static SRAM against
+unmodified upstream `0d8af44`. The title reader and scroll timing use the common
+headers shipped with PSG, GBP, WSP and POKEY. The default packrom dependency is
+`vgm/TELEROB1.VGM`; only `UZEVBP.UZE` is required on the SD card.
+
+A 128 KiB AVR emulator run verifies the exact embedded bytes in SPI RAM, the
+GD3 title `Basham`, active audio/timer and shared scroll cadence. A fresh source
+checkout produces an identical UZE.

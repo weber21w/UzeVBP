@@ -1,4 +1,5 @@
 #include "UzeVBP.h"
+#include "player_common/vgm_metadata.h"
 #include "data/vsu_step_5mhz.inc"
 #include "data/vgm_wait_15720.inc"
 
@@ -1454,48 +1455,14 @@ static void BuildFallbackTitleFromName(u32 name_pos){
     current_title[i] = 0;
 }
 
-static u32 ReadSpiRam32LE(u32 addr){
-    u32 v = 0;
-    v |= (u32)SpiRamReadU8((u8)(addr >> 16), (u16)(addr & 0xFFFF)); addr++;
-    v |= (u32)SpiRamReadU8((u8)(addr >> 16), (u16)(addr & 0xFFFF)) << 8; addr++;
-    v |= (u32)SpiRamReadU8((u8)(addr >> 16), (u16)(addr & 0xFFFF)) << 16; addr++;
-    v |= (u32)SpiRamReadU8((u8)(addr >> 16), (u16)(addr & 0xFFFF)) << 24;
-    return v;
+static u8 TitleReadByte(u32 address){
+    return SpiRamReadU8((u8)(address >> 16), (u16)address);
 }
 
 static u8 ExtractLoadedVgmTitle(void){
-    if(vgm_size < 0x20u) return 0;
     vgm_disown_seq();
-
-    if(ReadSpiRam32LE(VGM_BASE_ADDR) != 0x206D6756UL) return 0; /* "Vgm " */
-
-    u32 gd3_rel = ReadSpiRam32LE(VGM_BASE_ADDR + 0x14UL);
-    if(!gd3_rel || gd3_rel > (vgm_size - 0x14UL)) return 0;
-
-    u32 gd3_off = 0x14UL + gd3_rel;
-    if(gd3_off > vgm_size || (vgm_size - gd3_off) < 12UL) return 0;
-
-    u32 gd3_addr = VGM_BASE_ADDR + gd3_off;
-    if(ReadSpiRam32LE(gd3_addr) != 0x20336447UL) return 0; /* "Gd3 " */
-
-    u32 text_bytes = ReadSpiRam32LE(gd3_addr + 8UL);
-    u32 available = vgm_size - gd3_off - 12UL;
-    if(text_bytes > available) text_bytes = available;
-
-    gd3_addr += 12UL;
-    u8 i = 0;
-    SpiRamSeqReadStart((u8)(gd3_addr >> 16), (u16)(gd3_addr & 0xFFFF));
-    while(i < (CURRENT_TITLE_LEN - 1u) && text_bytes >= 2u){
-        u8 lo = SpiRamSeqReadU8();
-        u8 hi = SpiRamSeqReadU8();
-        text_bytes -= 2u;
-
-        if(lo == 0u && hi == 0u) break;
-        current_title[i++] = (hi == 0u && lo >= 32u && lo < 127u) ? (char)lo : '?';
-    }
-    SpiRamSeqReadEnd();
-    current_title[i] = 0;
-    return (i != 0u);
+    return VgmGd3ReadField(TitleReadByte, VGM_BASE_ADDR, vgm_size,
+                          VGM_GD3_TRACK_EN, current_title, CURRENT_TITLE_LEN);
 }
 
 static void ResetSongTitleScroll(void){
@@ -1509,28 +1476,8 @@ static void ResetSongTitleScroll(void){
 
 /* Returns nonzero only when the visible title window has changed. */
 static u8 UpdateSongTitleScroll(void){
-    if(song_title_len <= SONG_TITLE_VISIBLE_CHARS){
-        song_title_scroll = 0;
-        song_title_hold = SONG_TITLE_HOLD_START;
-        song_title_tick = 0;
-        return 0;
-    }
-
-    if(song_title_scroll == 0u && song_title_hold){
-        song_title_hold--;
-        return 0;
-    }
-
-    if(++song_title_tick < SONG_TITLE_SCROLL_RATE) return 0;
-    song_title_tick = 0;
-
-    u8 cycle_len = (u8)(song_title_len + SONG_TITLE_GAP);
-    song_title_scroll++;
-    if(song_title_scroll >= cycle_len){
-        song_title_scroll = 0;
-        song_title_hold = SONG_TITLE_HOLD_START;
-    }
-    return 1;
+    return PlayerTitleAdvance(song_title_len, SONG_TITLE_VISIBLE_CHARS,
+        &song_title_scroll, &song_title_hold, &song_title_tick);
 }
 
 static void UpdateCurrentTitleFromLoadedVGM(u32 name_pos){
@@ -1539,23 +1486,10 @@ static void UpdateCurrentTitleFromLoadedVGM(u32 name_pos){
 }
 
 static void PrintSongTitle(u8 x, u8 y, u8 len){
-    u8 i;
-    if(!(play_state & PS_LOADED) || song_title_len == 0u){
-        for(i=0; i<len; i++) SetTile((u8)(x+i), y, 0);
-        return;
-    }
-
-    if(song_title_len <= len){
-        for(i=0; i<song_title_len; i++) UMPrintChar((u8)(x+i), y, current_title[i]);
-        while(i < len){ SetTile((u8)(x+i), y, 0); i++; }
-        return;
-    }
-
-    u8 cycle_len = (u8)(song_title_len + SONG_TITLE_GAP);
-    for(i=0; i<len; i++){
-        u8 idx = (u8)(song_title_scroll + i);
-        while(idx >= cycle_len) idx = (u8)(idx - cycle_len);
-        UMPrintChar((u8)(x+i), y, (idx < song_title_len) ? current_title[idx] : ' ');
+    for(u8 i = 0; i < len; i++){
+        u8 index = PlayerTitleIndex(song_title_len, song_title_scroll, i, len);
+        if(index == PLAYER_TITLE_BLANK) SetTile(x + i, y, 0);
+        else UMPrintChar(x + i, y, current_title[index]);
     }
 }
 
@@ -1768,6 +1702,11 @@ int main(void){
     BuildFallbackTitleFromName(0);
     ResetSongTitleScroll();
     NextDir(NULL);
+    SpiRamWriteStringEntryFlash(0, PSTR("UZEVBP.UZE"));
+    if(load_vgm(0, 0) == FR_OK && start_vgm(1) == 0){
+        UpdateCurrentTitleFromLoadedVGM(0);
+        play_state = PS_LOADED | PS_PLAYING;
+    }
     SpiRamPrintString(4,0,(u32)(detected_ram-512),0,4);
     SetRenderingParameters(33,PLAYER_RENDER_LINES);
 
@@ -1799,7 +1738,12 @@ static FRESULT load_vgm(u32 name_pos, u8 reload){
     DrawWindow(1, 0, 28,8,NULL,NULL,NULL);
     if(!BuildFilePath(name_pos, (char *)as8, SD_WORK_BYTES)) return FR_DISK_ERR;
 
+    u32 file_offset = strcmp_P((char *)as8, PSTR("/UZEVBP.UZE")) == 0 ? 61952UL : 0;
     FRESULT fr = pf_open((const char *)as8);
+    if(fr) return fr;
+    if(fs.fsize <= file_offset || fs.fsize - file_offset > detected_ram - VGM_BASE_ADDR - 512UL)
+        return FR_DISK_ERR;
+    fr = pf_lseek(file_offset);
     if(fr) return fr;
 
     if(!SdWaitReadyAndRelease()) return FR_DISK_ERR;
